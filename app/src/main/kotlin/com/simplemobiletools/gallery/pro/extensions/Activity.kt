@@ -474,8 +474,31 @@ fun BaseSimpleActivity.restoreRecycleBinPaths(paths: ArrayList<String>, callback
 fun BaseSimpleActivity.emptyTheRecycleBin(callback: (() -> Unit)? = null) {
     ensureBackgroundThread {
         try {
-            recycleBin.deleteRecursively()
-            mediaDB.clearRecycleBin()
+            val binRoot = recycleBin.canonicalFile
+            val mediaDao = mediaDB
+            val binPrefix = "$RECYCLE_BIN/"
+
+            // The app's files directory also contains private albums.
+            for (medium in mediaDao.getDeletedMedia()) {
+                if (!medium.path.startsWith(binPrefix)) {
+                    continue
+                }
+
+                val file = File(binRoot, medium.path.removePrefix(binPrefix))
+                if (file == binRoot || file != file.canonicalFile) {
+                    continue
+                }
+
+                if ((file.isFile && file.delete()) || !file.exists()) {
+                    mediaDao.deleteRecycleBinItem(medium.path, medium.deletedTS)
+                }
+            }
+
+            if (mediaDao.getDeletedMediaCount() != 0L) {
+                toast(com.simplemobiletools.commons.R.string.unknown_error_occurred)
+                return@ensureBackgroundThread
+            }
+
             directoryDB.deleteRecycleBin()
             toast(com.simplemobiletools.commons.R.string.recycle_bin_emptied)
             callback?.invoke()

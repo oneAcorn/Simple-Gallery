@@ -50,6 +50,6 @@ interface MediumDao {
     @Query("UPDATE media SET is_favorite = 0")
     fun clearFavorites()
 
-    @Query("DELETE FROM media WHERE deleted_ts != 0")
-    fun clearRecycleBin()
+    @Query("DELETE FROM media WHERE full_path = :path AND deleted_ts = :deletedTS")
+    fun deleteRecycleBinItem(path: String, deletedTS: Long)
 }

@@ -742,9 +742,12 @@ class SettingsActivity : SimpleActivity() {
                 toast(com.simplemobiletools.commons.R.string.recycle_bin_empty)
             } else {
                 showRecycleBinEmptyingDialog {
-                    emptyTheRecycleBin()
-                    mRecycleBinContentSize = 0L
-                    binding.settingsEmptyRecycleBinSize.text = 0L.formatSize()
+                    emptyTheRecycleBin {
+                        runOnUiThread {
+                            mRecycleBinContentSize = 0L
+                            binding.settingsEmptyRecycleBinSize.text = 0L.formatSize()
+                        }
+                    }
                 }
             }
         }
