@@ -2,6 +2,18 @@ Simple Gallery
 <img alt="Logo" src="graphics/icon.png" width="120" />
 Simple Gallery brings you all the photo viewing and editing features you have been missing on your Android in one stylish easy-to-use app. Browse, manage, crop and edit photos or videos faster than ever, recover accidentally deleted files or create hidden galleries for your most precious images and videos. And with advanced file-support and full customization, finally, your gallery works just the way you want.
 
+## Run locally
+
+Use JDK 17 and install Android SDK Platform 34. In Android Studio, select the `fossDebug` build variant and run `app` on a connected device. From the project root, you can also run `./gradlew :app:installFossDebug` and open **Gallery_debug** on the device. This variant uses the application ID `com.simplemobiletools.gallery.pro.debug` so it can be installed alongside the release app.
+
+If JitPack cannot serve the pinned Simple-Commons artifact, set up the local source build:
+
+```sh
+sh gradle/setup-local-commons.sh
+```
+
+The script downloads the pinned versions of Simple-Commons and RTL ViewPager into the ignored `.local/Simple-Commons` directory. It copies the root `local.properties` when present. If you have set `ANDROID_HOME`, both builds can use it to locate the SDK.
+
 ADVANCED PHOTO EDITOR
 Turn photo editing into child's play with Simple Gallery's improved file organizer and photo album. Intuitive gestures make it super easy to edit your images on the fly. Crop, flip, rotate and resize pictures or apply stylish filters to make them pop in an instant.
 

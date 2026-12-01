@@ -103,6 +103,12 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("debug").withFlavor("licensing" to "foss")) { variant ->
+        variant.applicationId.set("${libs.versions.app.version.appId.get()}.debug")
+    }
+}
+
 dependencies {
     implementation(libs.simple.tools.commons)
     implementation(libs.android.image.cropper)
