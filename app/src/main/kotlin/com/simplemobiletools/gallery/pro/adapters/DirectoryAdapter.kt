@@ -145,7 +145,7 @@ class DirectoryAdapter(
             R.id.cab_exclude -> tryExcludeFolder()
             R.id.cab_lock -> tryLockFolder()
             R.id.cab_unlock -> unlockFolder()
-            R.id.cab_copy_to -> copyFilesTo()
+            R.id.cab_copy_to -> copyAlbumsTo()
             R.id.cab_move_to -> moveFilesTo()
             R.id.cab_select_all -> selectAll()
             R.id.cab_create_shortcut -> tryCreateShortcut()
@@ -504,16 +504,37 @@ class DirectoryAdapter(
         }
     }
 
-    private fun copyFilesTo() {
-        handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-            copyMoveTo(it, true)
+    private fun copyAlbumsTo() {
+        val selectedAlbums = getSelectedPaths().filter { it != FAVORITES && it != RECYCLE_BIN }
+        handleLockedFolderOpeningForFolders(selectedAlbums) { paths ->
+            val usedFolderNames = HashSet<String>()
+            val fileDirItems = paths.flatMapTo(ArrayList()) { path ->
+                val media = getAlbumMediaFiles(path)
+                if (media.isEmpty()) {
+                    return@flatMapTo emptyList()
+                }
+
+                val albumName = File(path).name
+                var destinationFolder = albumName
+                var suffix = 1
+                while (!usedFolderNames.add(destinationFolder.lowercase(Locale.ROOT))) {
+                    destinationFolder = "$albumName (${suffix++})"
+                }
+
+                // The shared copy task resolves each item's name relative to the selected destination.
+                media.map { FileDirItem(it.absolutePath, "$destinationFolder/${it.name}") }
+            }
+            copyMoveTo(fileDirItems, isCopyOperation = true)
         }
     }
 
     private fun moveFilesTo() {
         activity.handleDeletePasswordProtection {
-            handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-                copyMoveTo(it, false)
+            handleLockedFolderOpeningForFolders(getSelectedPaths()) { paths ->
+                val fileDirItems = paths.flatMapTo(ArrayList()) { path ->
+                    getAlbumMediaFiles(path).map { FileDirItem(it.absolutePath, it.name) }
+                }
+                copyMoveTo(fileDirItems, isCopyOperation = false)
             }
         }
     }
@@ -615,25 +636,21 @@ class DirectoryAdapter(
         return newName
     }
 
-    private fun copyMoveTo(selectedPaths: Collection<String>, isCopyOperation: Boolean) {
-        val paths = ArrayList<String>()
+    private fun getAlbumMediaFiles(path: String): List<File> {
         val showHidden = config.shouldShowHidden
-        selectedPaths.forEach {
-            val filter = config.filterMedia
-            File(it).listFiles()?.filter {
-                !File(it.absolutePath).isDirectory &&
-                    it.absolutePath.isMediaFile() && (showHidden || !it.name.startsWith('.')) &&
-                    ((it.isImageFast() && filter and TYPE_IMAGES != 0) ||
-                        (it.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
-                        (it.isGif() && filter and TYPE_GIFS != 0) ||
-                        (it.isRawFast() && filter and TYPE_RAWS != 0) ||
-                        (it.isSvg() && filter and TYPE_SVGS != 0))
-            }?.mapTo(paths) { it.absolutePath }
-        }
+        val filter = config.filterMedia
+        return File(path).listFiles()?.filter {
+            !it.isDirectory && it.isMediaFile() && (showHidden || !it.name.startsWith('.')) &&
+                ((it.isImageFast() && filter and TYPE_IMAGES != 0) ||
+                    (it.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
+                    (it.isGif() && filter and TYPE_GIFS != 0) ||
+                    (it.isRawFast() && filter and TYPE_RAWS != 0) ||
+                    (it.isSvg() && filter and TYPE_SVGS != 0))
+        }.orEmpty()
+    }
 
-        val fileDirItems = paths.map { FileDirItem(it, it.getFilenameFromPath()) } as ArrayList<FileDirItem>
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val destinationPath = it
+    private fun copyMoveTo(fileDirItems: ArrayList<FileDirItem>, isCopyOperation: Boolean) {
+        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation, preserveAlbumFolders = isCopyOperation) { destinationPath ->
             val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
             activity.rescanPaths(newPaths) {
                 activity.fixDateTaken(newPaths, false)

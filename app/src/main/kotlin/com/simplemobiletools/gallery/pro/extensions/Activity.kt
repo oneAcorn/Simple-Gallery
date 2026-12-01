@@ -294,15 +294,28 @@ fun BaseSimpleActivity.toggleFileVisibility(oldPath: String, hide: Boolean, call
     }
 }
 
-fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, isCopyOperation: Boolean, callback: (destinationPath: String) -> Unit) {
+fun BaseSimpleActivity.tryCopyMoveFilesTo(
+    fileDirItems: ArrayList<FileDirItem>,
+    isCopyOperation: Boolean,
+    preserveAlbumFolders: Boolean = false,
+    callback: (destinationPath: String) -> Unit
+) {
     if (fileDirItems.isEmpty()) {
         toast(com.simplemobiletools.commons.R.string.unknown_error_occurred)
         return
     }
 
     val source = fileDirItems[0].getParentPath()
-    PickDirectoryDialog(this, source, true, false, true, false) {
-        val destination = it
+    val title = if (preserveAlbumFolders) R.string.select_album_copy_destination else com.simplemobiletools.commons.R.string.select_destination
+    PickDirectoryDialog(this, source, true, false, true, false, title) { destination ->
+        if (preserveAlbumFolders) {
+            val sourcePaths = fileDirItems.mapTo(HashSet()) { it.path.getDistinctPath() }
+            if (fileDirItems.any { File(destination, it.name).path.getDistinctPath() in sourcePaths }) {
+                toast(com.simplemobiletools.commons.R.string.source_and_destination_same)
+                return@PickDirectoryDialog
+            }
+        }
+
         handleSAFDialog(source) {
             if (it) {
                 copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)

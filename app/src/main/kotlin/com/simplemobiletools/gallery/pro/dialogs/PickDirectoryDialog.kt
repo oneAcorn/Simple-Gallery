@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.RecyclerView
 import com.simplemobiletools.commons.activities.BaseSimpleActivity
@@ -25,6 +26,7 @@ class PickDirectoryDialog(
     val showFavoritesBin: Boolean,
     val isPickingCopyMoveDestination: Boolean,
     val isPickingFolderForWidget: Boolean,
+    @StringRes title: Int = com.simplemobiletools.commons.R.string.select_destination,
     val callback: (path: String) -> Unit
 ) {
     private var dialog: AlertDialog? = null
@@ -65,7 +67,7 @@ class PickDirectoryDialog(
         }
 
         builder.apply {
-            activity.setupDialogStuff(binding.root, this, com.simplemobiletools.commons.R.string.select_destination) { alertDialog ->
+            activity.setupDialogStuff(binding.root, this, title) { alertDialog ->
                 dialog = alertDialog
                 binding.directoriesShowHidden.beVisibleIf(!context.config.shouldShowHidden)
                 binding.directoriesShowHidden.setOnClickListener {
