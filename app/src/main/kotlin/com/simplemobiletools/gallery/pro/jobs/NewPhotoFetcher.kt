@@ -8,7 +8,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -83,21 +82,25 @@ class NewPhotoFetcher : JobService() {
                         selection.append("${Images.ImageColumns._ID} = '$id'")
                     }
 
-                    var cursor: Cursor? = null
-                    try {
-                        val projection = arrayOf(Images.ImageColumns.DATA)
-                        val uris = arrayListOf(Images.Media.EXTERNAL_CONTENT_URI, Video.Media.EXTERNAL_CONTENT_URI)
-                        uris.forEach {
-                            cursor = contentResolver.query(it, projection, selection.toString(), null, null)
-                            while (cursor!!.moveToNext()) {
-                                val path = cursor!!.getStringValue(Images.ImageColumns.DATA)
-                                affectedFolderPaths.add(path.getParentPath())
-                                addPathToDB(path)
+                    val projection = arrayOf(Images.ImageColumns.DATA)
+                    val uris = arrayListOf(Images.Media.EXTERNAL_CONTENT_URI, Video.Media.EXTERNAL_CONTENT_URI)
+                    // 每个 uri 的 cursor 都必须各自关闭，否则批量拷贝时会持续泄漏
+                    val affectedPaths = LinkedHashSet<String>()
+                    for (uri in uris) {
+                        try {
+                            contentResolver.query(uri, projection, selection.toString(), null, null)?.use { cursor ->
+                                while (cursor.moveToNext()) {
+                                    val path = cursor.getStringValue(Images.ImageColumns.DATA) ?: continue
+                                    affectedPaths.add(path)
+                                }
                             }
+                        } catch (ignored: Exception) {
                         }
-                    } catch (ignored: Exception) {
-                    } finally {
-                        cursor?.close()
+                    }
+
+                    for (path in affectedPaths) {
+                        affectedFolderPaths.add(path.getParentPath())
+                        addPathToDB(path)
                     }
                 }
             }

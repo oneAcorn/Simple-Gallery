@@ -4,6 +4,7 @@ import android.annotation.TargetApi
 import android.app.Activity
 import android.content.ContentProviderOperation
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +12,7 @@ import android.graphics.Matrix
 import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -319,6 +321,29 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
         handleSAFDialog(source) {
             if (it) {
                 copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
+            }
+        }
+    }
+}
+
+// 批量复制结束后统一 rescan：commons 的 rescanPaths 会为每个路径各发一条广播，
+// 而把所有路径塞进一次 scanFile 会超过 binder 事务上限（1MB）导致静默失败，
+// 所以这里分片扫描，调用方需要自己保证在后台线程执行
+private const val RESCAN_CHUNK_SIZE = 100
+
+fun Context.rescanPathsInChunks(paths: List<String>, callback: (() -> Unit)? = null) {
+    val uniquePaths = paths.distinct()
+    if (uniquePaths.isEmpty()) {
+        callback?.invoke()
+        return
+    }
+
+    val total = uniquePaths.size
+    val completed = java.util.concurrent.atomic.AtomicInteger(0)
+    for (chunk in uniquePaths.chunked(RESCAN_CHUNK_SIZE)) {
+        MediaScannerConnection.scanFile(applicationContext, chunk.toTypedArray(), null) { _, _ ->
+            if (completed.incrementAndGet() >= total) {
+                callback?.invoke()
             }
         }
     }

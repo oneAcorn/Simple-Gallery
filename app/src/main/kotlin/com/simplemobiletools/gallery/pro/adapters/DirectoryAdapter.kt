@@ -507,24 +507,35 @@ class DirectoryAdapter(
     private fun copyAlbumsTo() {
         val selectedAlbums = getSelectedPaths().filter { it != FAVORITES && it != RECYCLE_BIN }
         handleLockedFolderOpeningForFolders(selectedAlbums) { paths ->
-            val usedFolderNames = HashSet<String>()
-            val fileDirItems = paths.flatMapTo(ArrayList()) { path ->
-                val media = getAlbumMediaFiles(path)
-                if (media.isEmpty()) {
-                    return@flatMapTo emptyList()
+            // 选中几十个图集时可能有上万个文件，全部展开是一次不小的 IO，不能放在主线程
+            ensureBackgroundThread {
+                val usedFolderNames = HashSet<String>()
+                val fileDirItems = paths.flatMapTo(ArrayList()) { path ->
+                    val media = getAlbumMediaFiles(path)
+                    if (media.isEmpty()) {
+                        return@flatMapTo emptyList()
+                    }
+
+                    val albumName = File(path).name
+                    var destinationFolder = albumName
+                    var suffix = 1
+                    while (!usedFolderNames.add(destinationFolder.lowercase(Locale.ROOT))) {
+                        destinationFolder = "$albumName (${suffix++})"
+                    }
+
+                    // The shared copy task resolves each item's name relative to the selected destination.
+                    media.map { FileDirItem(it.absolutePath, "$destinationFolder/${it.name}") }
                 }
 
-                val albumName = File(path).name
-                var destinationFolder = albumName
-                var suffix = 1
-                while (!usedFolderNames.add(destinationFolder.lowercase(Locale.ROOT))) {
-                    destinationFolder = "$albumName (${suffix++})"
-                }
+                activity.runOnUiThread {
+                    if (fileDirItems.isEmpty()) {
+                        activity.toast(com.simplemobiletools.commons.R.string.unknown_error_occurred)
+                        return@runOnUiThread
+                    }
 
-                // The shared copy task resolves each item's name relative to the selected destination.
-                media.map { FileDirItem(it.absolutePath, "$destinationFolder/${it.name}") }
+                    copyMoveTo(fileDirItems, isCopyOperation = true)
+                }
             }
-            copyMoveTo(fileDirItems, isCopyOperation = true)
         }
     }
 
@@ -651,14 +662,20 @@ class DirectoryAdapter(
 
     private fun copyMoveTo(fileDirItems: ArrayList<FileDirItem>, isCopyOperation: Boolean) {
         activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation, preserveAlbumFolders = isCopyOperation) { destinationPath ->
-            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
-            activity.rescanPaths(newPaths) {
-                activity.fixDateTaken(newPaths, false)
-            }
-
+            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }
             config.tempFolderPath = ""
             listener?.refreshItems()
             finishActMode()
+
+            // 结束后统一 rescan，必须放在后台线程分片执行，否则几千次广播会把主线程卡死
+            ensureBackgroundThread {
+                activity.rescanPathsInChunks(newPaths) {
+                    activity.runOnUiThread {
+                        activity.fixDateTaken(ArrayList(newPaths), false)
+                        listener?.refreshItems()
+                    }
+                }
+            }
         }
     }
 

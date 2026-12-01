@@ -2,6 +2,8 @@ package com.simplemobiletools.gallery.pro.activities
 
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.view.WindowManager
@@ -18,15 +20,51 @@ import com.simplemobiletools.gallery.pro.extensions.config
 import com.simplemobiletools.gallery.pro.extensions.updateDirectoryPath
 
 open class SimpleActivity : BaseSimpleActivity() {
+    companion object {
+        // MediaStore 在批量复制/移动时会为每个文件各发一次变更通知，逐条处理会直接把主线程压死
+        private const val MEDIA_CHANGE_FLUSH_DELAY = 800L
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingMediaUris = LinkedHashSet<Uri>()
+    private var isFlushScheduled = false
+
+    private val flushRunnable = Runnable { flushMediaChanges() }
+
     val observer = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             super.onChange(selfChange, uri)
-            if (uri != null) {
-                val path = getRealPathFromURI(uri)
-                if (path != null) {
-                    updateDirectoryPath(path.getParentPath())
-                    addPathToDB(path)
-                }
+            if (uri == null) {
+                return
+            }
+
+            pendingMediaUris.add(uri)
+            if (!isFlushScheduled) {
+                isFlushScheduled = true
+                mainHandler.postDelayed(flushRunnable, MEDIA_CHANGE_FLUSH_DELAY)
+            }
+        }
+    }
+
+    private fun flushMediaChanges() {
+        isFlushScheduled = false
+        if (pendingMediaUris.isEmpty()) {
+            return
+        }
+
+        val uris = ArrayList(pendingMediaUris)
+        pendingMediaUris.clear()
+
+        ensureBackgroundThread {
+            val affectedFolderPaths = LinkedHashSet<String>()
+            for (uri in uris) {
+                val path = getRealPathFromURI(uri) ?: continue
+                affectedFolderPaths.add(path.getParentPath())
+                addPathToDB(path)
+            }
+
+            for (folderPath in affectedFolderPaths) {
+                updateDirectoryPath(folderPath)
             }
         }
     }
@@ -79,6 +117,9 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     protected fun unregisterFileUpdateListener() {
         try {
+            mainHandler.removeCallbacks(flushRunnable)
+            isFlushScheduled = false
+            pendingMediaUris.clear()
             contentResolver.unregisterContentObserver(observer)
         } catch (ignored: Exception) {
         }
